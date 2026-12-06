@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mobile Shop POS</title>
+<style>
+  :root {
+    --primary: #1e3a8a; /* Royal Blue */
+    --dark: #0f172a;    /* Dark Slate/Black */
+    --light: #f8fafc;
+    --border: #cbd5e1;
+    --success: #16a34a;
+    --danger: #dc2626;
+  }
+  * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+  body { margin: 0; background: var(--light); color: var(--dark); }
+
+  /* Header & Navigation */
+  header {
+    background: var(--dark);
+    color: white;
+    padding: 15px 25px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 4px solid var(--primary);
+  }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: 1px; }
+  nav button {
+    background: transparent;
+    color: white;
+    border: 1px solid #334155;
+    padding: 8px 16px;
+    margin-left: 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  nav button.active { background: var(--primary); border-color: var(--primary); }
+
+  /* Layout */
+  .container { padding: 20px; max-width: 1300px; margin: auto; }
+  .section { display: none; }
+  .section.active { display: block; }
+
+  /* Billing Grid */
+  .billing-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; }
+  .card {
+    background: white;
+    padding: 20px;
+    border-radius: 10px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  }
+  input, select {
+    width: 100%;
+    padding: 10px;
+    margin: 6px 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 14px;
+  }
+
+  /* Product Cards in Billing */
+  .product-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 12px;
+    max-height: 65vh;
+    overflow-y: auto;
+  }
+  .product-item {
+    border: 1px solid var(--border);
+    padding: 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: 0.2s;
+    background: #fff;
+  }
+  .product-item:hover { border-color: var(--primary); background: #eff6ff; }
+  .product-item.out-of-stock { opacity: 0.5; cursor: not-allowed; background: #fee2e2; }
+  .p-name { font-weight: bold; font-size: 15px; margin-bottom: 5px; }
+  .p-price { color: var(--primary); font-weight: 700; }
+  .p-stock { font-size: 12px; color: #64748b; margin-top: 4px; }
+
+  /* Cart Table */
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th, td { padding: 10px; text-align: left; border-bottom: 1px solid var(--border); font-size: 14px; }
+  th { background: #f1f5f9; }
+  .qty-btn { padding: 2px 8px; cursor: pointer; font-weight: bold; }
+  .del-btn { background: var(--danger); color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+
+  /* Totals & Checkout */
+  .totals { margin-top: 15px; border-top: 2px solid var(--dark); padding-top: 10px; }
+  .total-row { display: flex; justify-content: space-between; font-size: 16px; margin-bottom: 8px; }
+  .grand-total { font-size: 22px; font-weight: bold; color: var(--primary); }
+  .btn-primary {
+    background: var(--primary); color: white; border: none; padding: 12px;
+    width: 100%; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer;
+  }
+  .btn-success {
+    background: var(--success); color: white; border: none; padding: 12px;
+    width: 100%; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 10px;
+  }
+
+  /* Stock Form */
+  .stock-form { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 10px; align-items: end; }
+
+  /* 80mm Thermal Receipt Print Styling */
+  #receipt-area { display: none; }
+  @media print {
+    body * { visibility: hidden; }
+    #receipt-area, #receipt-area * { visibility: visible; }
+    #receipt-area {
+      display: block !important;
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 72mm; /* Fits cleanly inside 80mm paper roll */
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 12px;
+      color: #000;
+      padding: 2mm;
+    }
+    .r-center { text-align: center; }
+    .r-line { border-top: 1px dashed #000; margin: 6px 0; }
+    .r-table { width: 100%; font-size: 12px; }
+    .r-table td, .r-table th { padding: 2px 0; border: none; }
+    .r-right { text-align: right; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="display-shop-name">MOBILE SHOP POS</h1>
+  <nav>
+    <button class="active" onclick="showTab('billing', this)">Billing</button>
+    <button onclick="showTab('stock', this)">Stock Management</button>
+    <button onclick="showTab('sales', this)">Sales History</button>
+    <button onclick="showTab('settings', this)">Shop Settings</button>
+  </nav>
+</header>
+
+<div class="container">
+
+  <!-- 1. BILLING SECTION -->
+  <div id="billing" class="section active">
+    <div class="billing-grid">
+      <!-- Left: Products -->
+      <div class="card">
+        <h3>Select Items</h3>
+        <input type="text" id="search-box" placeholder="Search item name or code..." onkeyup="renderBillingProducts()">
+        <div class="product-list" id="billing-products"></div>
+      </div>
+
+      <!-- Right: Cart & Bill -->
+      <div class="card">
+        <h3>Current Bill</h3>
+        <div style="max-height: 35vh; overflow-y: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Qty</th>
+                <th>Total (LKR)</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="cart-items"></tbody>
+          </table>
+        </div>
+
+        <div class="totals">
+          <div class="total-row">
+            <span>Subtotal:</span>
+            <span id="subtotal">Rs. 0.00</span>
+          </div>
+          <div class="total-row" style="align-items: center;">
+            <span>Discount (LKR):</span>
+            <input type="number" id="discount" value="0" min="0" style="width: 120px; margin:0; text-align:right;" oninput="updateTotals()">
+          </div>
+          <div class="total-row grand-total">
+            <span>Grand Total:</span>
+            <span id="grand-total">Rs. 0.00</span>
+          </div>
+          <div class="total-row" style="align-items: center;">
+            <span>Cash Received:</span>
+            <input type="number" id="cash-received" placeholder="0" style="width: 120px; margin:0; text-align:right;" oninput="updateTotals()">
+          </div>
+          <div class="total-row" style="font-weight:bold; color:#16a34a;">
+            <span>Balance:</span>
+            <span id="balance">Rs. 0.00</span>
+          </div>
+          <button class="btn-success" onclick="completeSale()">Complete Sale & Print 80mm Bill</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. STOCK MANAGEMENT SECTION -->
+  <div id="stock" class="section">
+    <div class="card">
+      <h3>Add / Update Stock</h3>
+      <div class="stock-form">
+        <div>
+          <label>Item Name (e.g., iPhone Charger 20W)</label>
+          <input type="text" id="p-name" placeholder="Item Name">
+        </div>
+        <div>
+          <label>Selling Price (LKR)</label>
+          <input type="number" id="p-price" placeholder="2500">
+        </div>
+        <div>
+          <label>Quantity</label>
+          <input type="number" id="p-qty" placeholder="10">
+        </div>
+        <div>
+          <button class="btn-primary" style="margin-bottom:12px;" onclick="addProduct()">+ Add Item</button>
+        </div>
+      </div>
+
+      <h3 style="margin-top:20px;">Current Inventory</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Item Name</th>
+            <th>Price (LKR)</th>
+            <th>Available Stock</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="stock-table"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 3. SALES HISTORY SECTION -->
+  <div id="sales" class="section">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3>Recent Sales</h3>
+        <h3 id="total-revenue" style="color:var(--primary);">Total Sales: Rs. 0.00</h3>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Bill No</th>
+            <th>Date & Time</th>
+            <th>Items</th>
+            <th>Total (LKR)</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="sales-table"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 4. SETTINGS SECTION -->
+  <div id="settings" class="section">
+    <div class="card" style="max-width:500px;">
+      <h3>Receipt & Shop Details</h3>
+      <label>Shop Name</label>
+      <input type="text" id="set-name" placeholder="I MAX Mobile Solution">
+      <label>Address</label>
+      <input type="text" id="set-address" placeholder="Kandy, Sri Lanka">
+      <label>Phone Number</label>
+      <input type="text" id="set-phone" placeholder="07X XXX XXXX">
+      <label>Footer Message</label>
+      <input type="text" id="set-footer" placeholder="Thank you! Come again.">
+      <button class="btn-primary" onclick="saveSettings()">Save Details</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- 80MM THERMAL RECEIPT TEMPLATE (HIDDEN ON SCREEN, VISIBLE ON PRINT) -->
+<div id="receipt-area">
+  <div class="r-center">
+    <strong style="font-size:16px;" id="r-shop-name">MOBILE SHOP</strong><br>
+    <span id="r-shop-address">Sri Lanka</span><br>
+    Tel: <span id="r-shop-phone">0770000000</span>
+  </div>
+  <div class="r-line"></div>
+  <div>
+    Bill No: <span id="r-bill-no"></span><br>
+    Date: <span id="r-date"></span>
+  </div>
+  <div class="r-line"></div>
+  <table class="r-table">
+    <thead>
+      <tr>
+        <th style="text-align:left;">Item</th>
+        <th class="r-right">Qty</th>
+        <th class="r-right">Amount</th>
+      </tr>
+    </thead>
+    <tbody id="r-items"></tbody>
+  </table>
+  <div class="r-line"></div>
+  <table class="r-table">
+    <tr><td>Subtotal:</td><td class="r-right" id="r-sub"></td></tr>
+    <tr><td>Discount:</td><td class="r-right" id="r-disc"></td></tr>
+    <tr><td><strong>TOTAL:</strong></td><td class="r-right"><strong id="r-total"></strong></td></tr>
+    <tr><td>Cash:</td><td class="r-right" id="r-cash"></td></tr>
+    <tr><td>Balance:</td><td class="r-right" id="r-bal"></td></tr>
+  </table>
+  <div class="r-line"></div>
+  <div class="r-center" id="r-footer">Thank you!</div>
+</div>
+
+<script>
+  // Load Saved Data from Browser Storage
+  let products = JSON.parse(localStorage.getItem('pos_products')) || [
+    { id: 1, name: '20W Fast Charger', price: 3500, qty: 15 },
+    { id: 2, name: 'Tempered Glass', price: 800, qty: 40 },
+    { id: 3, name: 'Type-C Cable', price: 1200, qty: 25 }
+  ];
+  let sales = JSON.parse(localStorage.getItem('pos_sales')) || [];
+  let settings = JSON.parse(localStorage.getItem('pos_settings')) || {
+    name: 'I MAX Mobile Solution',
+    address: 'Kandy, Sri Lanka',
+    phone: '077 123 4567',
+    footer: 'Thank you for shopping with us!'
+  };
+  let cart = [];
+
+  // Initialize
+  window.onload = () => {
+    applySettings();
+    renderBillingProducts();
+    renderStockTable();
+    renderSalesTable();
+  };
+
+  function showTab(tabId, btn) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.getElementById(tabId).classList.add('active');
+    btn.classList.add('active');
+  }
+
+  // Settings
+  function applySettings() {
+    document.getElementById('display-shop-name').innerText = settings.name;
+    document.getElementById('set-name').value = settings.name;
+    document.getElementById('set-address').value = settings.address;
+    document.getElementById('set-phone').value = settings.phone;
+    document.getElementById('set-footer').value = settings.footer;
+  }
+
+  function saveSettings() {
+    settings = {
+      name: document.getElementById('set-name').value || 'Mobile Shop',
+      address: document.getElementById('set-address').value || '',
+      phone: document.getElementById('set-phone').value || '',
+      footer: document.getElementById('set-footer').value || 'Thank you!'
+    };
+    localStorage.setItem('pos_settings', JSON.stringify(settings));
+    applySettings();
+    alert('Shop details saved!');
+  }
+
+  // Stock Functions
+  function saveProducts() {
+    localStorage.setItem('pos_products', JSON.stringify(products));
+    renderBillingProducts();
+    renderStockTable();
+  }
+
+  function addProduct() {
+    const name = document.getElementById('p-name').value.trim();
+    const price = parseFloat(document.getElementById('p-price').value);
+    const qty = parseInt(document.getElementById('p-qty').value);
+
+    if (!name || isNaN(price) || isNaN(qty)) {
+      alert('Please fill all item details properly.');
+      return;
+    }
+
+    products.push({ id: Date.now(), name, price, qty });
+    document.getElementById('p-name').value = '';
+    document.getElementById('p-price').value = '';
+    document.getElementById('p-qty').value = '';
+    saveProducts();
+  }
+
+  function updateStockQty(id, change) {
+    const item = products.find(p => p.id === id);
+    if (item) {
+      item.qty = Math.max(0, item.qty + change);
+      saveProducts();
+    }
+  }
+
+  function deleteProduct(id) {
+    if (confirm('Delete this item from stock?')) {
+      products = products.filter(p => p.id !== id);
+      saveProducts();
+    }
+  }
+
+  function renderStockTable() {
+    const tbody = document.getElementById('stock-table');
+    tbody.innerHTML = '';
+    products.forEach(p => {
+      tbody.innerHTML += `
+        <tr>
+          <td><strong>${p.name}</strong></td>
+          <td>Rs. ${p.price.toFixed(2)}</td>
+          <td>${p.qty} pcs</td>
+          <td>
+            <button class="qty-btn" onclick="updateStockQty(${p.id}, 1)">+1</button>
+            <button class="qty-btn" onclick="updateStockQty(${p.id}, -1)">-1</button>
+            <button class="del-btn" onclick="deleteProduct(${p.id})">Delete</button>
+          </td>
+        </tr>
+      `;
+    });
+  }
+
+  // Billing Functions
+  function renderBillingProducts() {
+    const search = document.getElementById('search-box').value.toLowerCase();
+    const list = document.getElementById('billing-products');
+    list.innerHTML = '';
+
+    products.filter(p => p.name.toLowerCase().includes(search)).forEach(p => {
+      const out = p.qty <= 0;
+      list.innerHTML += `
+        <div class="product-item ${out ? 'out-of-stock' : ''}" onclick="${out ? '' : `addToCart(${p.id})`}">
+          <div class="p-name">${p.name}</div>
+          <div class="p-price">Rs. ${p.price.toLocaleString()}</div>
+          <div class="p-stock">${out ? 'Out of Stock' : 'In Stock: ' + p.qty}</div>
+        </div>
+      `;
+    });
+  }
+
+  function addToCart(id) {
+    const prod = products.find(p => p.id === id);
+    const inCart = cart.find(c => c.id === id);
+
+    if (inCart) {
+      if (inCart.qty < prod.qty) inCart.qty++;
+      else alert('No more stock available!');
+    } else {
+      cart.push({ id: prod.id, name: prod.name, price: prod.price, qty: 1 });
+    }
+    renderCart();
+  }
+
+  function changeCartQty(id, delta) {
+    const item = cart.find(c => c.id === id);
+    const prod = products.find(p => p.id === id);
+    if (!item) return;
+
+    if (item.qty + delta <= 0) {
+      cart = cart.filter(c => c.id !== id);
+    } else if (item.qty + delta <= prod.qty) {
+      item.qty += delta;
+    } else {
+      alert('Exceeds available stock!');
+    }
+    renderCart();
+  }
+
+  function renderCart() {
+    const tbody = document.getElementById('cart-items');
+    tbody.innerHTML = '';
+    cart.forEach(c => {
+      tbody.innerHTML += `
+        <tr>
+          <td>${c.name}<br><small>Rs. ${c.price}</small></td>
+          <td>
+            <button class="qty-btn" onclick="changeCartQty(${c.id}, -1)">-</button>
+            ${c.qty}
+            <button class="qty-btn" onclick="changeCartQty(${c.id}, 1)">+</button>
+          </td>
+          <td>Rs. ${(c.price * c.qty).toFixed(2)}</td>
+          <td><button class="del-btn" onclick="changeCartQty(${c.id}, -999)">X</button></td>
+        </tr>
+      `;
+    });
+    updateTotals();
+  }
+
+  function updateTotals() {
+    const sub = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+    const disc = parseFloat(document.getElementById('discount').value) || 0;
+    const grand = Math.max(0, sub - disc);
+    const cash = parseFloat(document.getElementById('cash-received').value) || 0;
+    const bal = cash > 0 ? cash - grand : 0;
+
+    document.getElementById('subtotal').innerText = `Rs. ${sub.toFixed(2)}`;
+    document.getElementById('grand-total').innerText = `Rs. ${grand.toFixed(2)}`;
+    document.getElementById('balance').innerText = `Rs. ${bal.toFixed(2)}`;
+    return { sub, disc, grand, cash, bal };
+  }
+
+  function completeSale() {
+    if (cart.length === 0) {
+      alert('Cart is empty!');
+      return;
+    }
+
+    const totals = updateTotals();
+    const billNo = 'INV-' + Math.floor(100000 + Math.random() * 900000);
+    const dateStr = new Date().toLocaleString();
+
+    // Deduct stock
+    cart.forEach(c => {
+      const prod = products.find(p => p.id === c.id);
+      if (prod) prod.qty -= c.qty;
+    });
+
+    // Save sale record
+    const saleRecord = {
+      billNo,
+      date: dateStr,
+      items: [...cart],
+      ...totals
+    };
+    sales.unshift(saleRecord);
+    localStorage.setItem('pos_sales', JSON.stringify(sales));
+    saveProducts();
+    renderSalesTable();
+
+    // Print Receipt
+    printReceipt(saleRecord);
+
+    // Reset Cart
+    cart = [];
+    document.getElementById('discount').value = 0;
+    document.getElementById('cash-received').value = '';
+    renderCart();
+  }
+
+  function printReceipt(sale) {
+    document.getElementById('r-shop-name').innerText = settings.name;
+    document.getElementById('r-shop-address').innerText = settings.address;
+    document.getElementById('r-shop-phone').innerText = settings.phone;
+    document.getElementById('r-footer').innerText = settings.footer;
+    document.getElementById('r-bill-no').innerText = sale.billNo;
+    document.getElementById('r-date').innerText = sale.date;
+
+    const rItems = document.getElementById('r-items');
+    rItems.innerHTML = '';
+    sale.items.forEach(i => {
+      rItems.innerHTML += `
+        <tr>
+          <td>${i.name}</td>
+          <td class="r-right">${i.qty}</td>
+          <td class="r-right">${(i.price * i.qty).toFixed(2)}</td>
+        </tr>
+      `;
+    });
+
+    document.getElementById('r-sub').innerText = 'Rs. ' + sale.sub.toFixed(2);
+    document.getElementById('r-disc').innerText = 'Rs. ' + sale.disc.toFixed(2);
+    document.getElementById('r-total').innerText = 'Rs. ' + sale.grand.toFixed(2);
+    document.getElementById('r-cash').innerText = 'Rs. ' + sale.cash.toFixed(2);
+    document.getElementById('r-bal').innerText = 'Rs. ' + sale.bal.toFixed(2);
+
+    window.print();
+  }
+
+  function renderSalesTable() {
+    const tbody = document.getElementById('sales-table');
+    tbody.innerHTML = '';
+    let totalRev = 0;
+
+    sales.forEach((s, index) => {
+      totalRev += s.grand;
+      const itemSummary = s.items.map(i => `${i.name} (x${i.qty})`).join(', ');
+      tbody.innerHTML += `
+        <tr>
+          <td><strong>${s.billNo}</strong></td>
+          <td>${s.date}</td>
+          <td>${itemSummary}</td>
+          <td>Rs. ${s.grand.toFixed(2)}</td>
+          <td><button class="qty-btn" onclick='printReceipt(sales[${index}])'>Reprint</button></td>
+        </tr>
+      `;
+    });
+    document.getElementById('total-revenue').innerText = `Total Sales: Rs. ${totalRev.toFixed(2)}`;
+  }
+</script>
+</body>
+</html>
